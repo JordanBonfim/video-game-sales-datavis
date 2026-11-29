@@ -9,6 +9,7 @@ def is_directory_empty(path):
       
 files_path = "./files"
 force_download = False # Set to True if you want to force the download of the dataset even if it already exists
+print("Iniciando script...")
 
 if(not os.path.exists(files_path)):
   os.makedirs(files_path)
@@ -56,84 +57,19 @@ print("No developer:", df_raw['developer'].isnull().sum())
 # but we want to still have the sales per region columns that the original cleaned dataset removed. 
 
 # Quantity remaining after removing nulls from these two columns
-df_filtered = df_raw.dropna(subset=['total_sales', 'release_date'])
+df_filtered = df_raw.dropna(subset=['total_sales', 'release_date']).copy()
+
 print("Remaining rows after filtering sales and dates:", len(df_filtered))
 
-# Fill missing values in the 'developer' column with 'Unknown'
+# Preenchimento de valores ausentes
 df_filtered['developer'] = df_filtered['developer'].fillna('Unknown')
+df_filtered['publisher'] = df_filtered['publisher'].fillna('Unknown').str.strip()
+df_filtered['console'] = df_filtered['console'].fillna('Unknown').str.strip()
 
-#-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=
-# Fill missing values in the regional sales columns with 0
-regional_cols = ['na_sales', 'jp_sales', 'pal_sales', 'other_sales'] # TODO:
-df_filtered[regional_cols] = df_filtered[regional_cols].fillna(0)    # Ask our professor if this is reasonable
-#-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=
+regional_cols = ['na_sales', 'jp_sales', 'pal_sales', 'other_sales']
+df_filtered[regional_cols] = df_filtered[regional_cols].fillna(0)
 
-# Comparision with the original cleaned dataset
-print("\nComparing with the cleaned dataset:")
-df_cleaned = pd.read_csv('./files/Video_Games_Sales_Cleaned.csv')
-
-
-
-print("\n----- DIMENSIONS -----")
-print(f"Remaining rows in Raw original:   {df_raw.shape[0]}")
-print(f"Remaining rows in Raw filtered:   {df_filtered.shape[0]}")
-print(f"Remaining rows in Cleaned oficial: {df_cleaned.shape[0]}")
-
-print(f"Difference (Filtered vs Cleaned): {len(df_filtered) - len(df_cleaned)} lines")
-
-print("\n------ COLUMNS ------")
-print(f"Remaining columns in Raw:     {df_raw.shape[1]}")
-print(f"Remaining columns in Filtered: {df_filtered.shape[1]}")
-print(f"Remaining columns in Cleaned: {df_cleaned.shape[1]}")
-
-print(f"Remaining columns in Raw:     {df_raw.columns.tolist()}")
-print(f"Remaining columns in Filtered: {df_filtered.columns.tolist()}")
-print(f"Remaining columns in Cleaned: {df_cleaned.columns.tolist()}")
-
-removed_columns = set(df_filtered.columns) - set(df_cleaned.columns)
-print(f"Columns removed in Cleaned: {list(removed_columns)}")
-
-
-# Final check of out dataset after filtering and filling missing values
-print("\n--- FINAL DATASET CHECK ---")
-print("Missing values in our filtered dataset:")
-print(df_filtered.isna().sum())
-
-
-
-# --- LISTAGEM DE PUBLISHERS E CONSOLES ÚNICOS ---
-print("\n--- CONSOLES ÚNICOS ---")
-unique_consoles = sorted(df_filtered['console'].dropna().unique())
-print(f"Total de consoles únicos ({len(unique_consoles)}):")
-print(unique_consoles)
-
-print("\n--- PUBLISHERS ÚNICOS ---")
-unique_publishers = sorted(df_filtered['publisher'].dropna().unique())
-print(f"Total de publishers únicos ({len(unique_publishers)}):")
-for pub in unique_publishers:
-    print(f" - {pub}")
-
-# Top 30 publishers por vendas totais 
-print("\n--- TOP 30 PUBLISHERS POR VENDAS TOTAIS ---")
-top_pubs = (
-    df_filtered.groupby('publisher')['total_sales']
-    .sum()
-    .sort_values(ascending=False)
-    .head(30)
-)
-print(top_pubs)
-
-# Bônus: Consoles ordenados por vendas totais
-print("\n--- CONSOLES POR VENDAS TOTAIS ---")
-top_consoles = (
-    df_filtered.groupby('console')['total_sales']
-    .sum()
-    .sort_values(ascending=False)
-)
-print(top_consoles)
-
-
-# Mapeamento para unificar variações de publishers no dataset
+# Mapeamento para unificar variações de publishers
 publisher_map = {
     # Electronic Arts
     'EA Sports': 'Electronic Arts',
@@ -190,13 +126,73 @@ publisher_map = {
     'D3Publisher': 'D3 Publisher',
 
     # Ruído no CSV
-    '08-Apr': 'Unknown'
+    '08-Apr': 'Unknown',
+    'N/A': 'Unknown'
 }
 
-df_filtered['publisher'] = df_filtered['publisher'].replace(publisher_map)
+# Mapeamento de marca/fabricante por console
+console_owner_map = {
+    # Sony (PlayStation)
+    'PS': 'Sony (PlayStation)',
+    'PS2': 'Sony (PlayStation)',
+    'PS3': 'Sony (PlayStation)',
+    'PS4': 'Sony (PlayStation)',
+    'PSP': 'Sony (PlayStation)',
+    'PSV': 'Sony (PlayStation)',
+    'PSN': 'Sony (PlayStation)',
 
+    # Nintendo
+    'NES': 'Nintendo',
+    'SNES': 'Nintendo',
+    'N64': 'Nintendo',
+    'GC': 'Nintendo',
+    'Wii': 'Nintendo',
+    'WiiU': 'Nintendo',
+    'NS': 'Nintendo',
+    'GB': 'Nintendo',
+    'GBC': 'Nintendo',
+    'GBA': 'Nintendo',
+    'DS': 'Nintendo',
+    '3DS': 'Nintendo',
+    'VC': 'Nintendo',
+    'WW': 'Nintendo',
+
+    # Microsoft (Xbox)
+    'XB': 'Microsoft (Xbox)',
+    'X360': 'Microsoft (Xbox)',
+    'XOne': 'Microsoft (Xbox)',
+    'XBL': 'Microsoft (Xbox)',
+
+    # Sega
+    'GEN': 'Sega',
+    'GG': 'Sega',
+    'SCD': 'Sega',
+    'SAT': 'Sega',
+    'DC': 'Sega',
+
+    # PC / Computadores
+    'PC': 'PC',
+    'OSX': 'PC',
+
+    # Clássicos / Outros
+    '2600': 'Atari',
+    'NG': 'SNK (Neo Geo)',
+    'PCE': 'NEC (PC Engine)',
+    'PCFX': 'NEC (PC Engine)',
+    'WS': 'Bandai (WonderSwan)',
+    '3DO': '3DO',
+    'Mob': 'Mobile'
+}
+
+# Mantém 'publisher' original e cria 'publisher_unified'
+df_filtered['publisher_unified'] = df_filtered['publisher'].replace(publisher_map)
+df_filtered['developer_unified'] = df_filtered['developer'].replace(publisher_map)
+
+# Cria 'console_owner' (preserva 'Unknown' e agrupa consoles não mapeados em 'Outros')
+df_filtered['console_owner'] = df_filtered['console'].apply(
+    lambda c: 'Unknown' if c == 'Unknown' else console_owner_map.get(c, 'Outros')
+)
 
 # Export pre-processed dataset
 df_filtered.to_csv('./files/Video_Games_Sales_Preprocessed.csv', index=False)
-
 print("Preprocessed dataset saved successfully!")
