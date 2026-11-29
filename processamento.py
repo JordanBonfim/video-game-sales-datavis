@@ -57,55 +57,142 @@ print("No developer:", df_raw['developer'].isnull().sum())
 # but we want to still have the sales per region columns that the original cleaned dataset removed. 
 
 # Quantity remaining after removing nulls from these two columns
-df_filtered = df_raw.dropna(subset=['total_sales', 'release_date'])
-
-
-
-
+df_filtered = df_raw.dropna(subset=['total_sales', 'release_date']).copy()
 
 print("Remaining rows after filtering sales and dates:", len(df_filtered))
 
-# Fill missing values in the 'developer' column with 'Unknown'
+# Preenchimento de valores ausentes
 df_filtered['developer'] = df_filtered['developer'].fillna('Unknown')
+df_filtered['publisher'] = df_filtered['publisher'].fillna('Unknown').str.strip()
+df_filtered['console'] = df_filtered['console'].fillna('Unknown').str.strip()
 
-#-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=
-# Fill missing values in the regional sales columns with 0
-regional_cols = ['na_sales', 'jp_sales', 'pal_sales', 'other_sales'] # TODO:
-df_filtered[regional_cols] = df_filtered[regional_cols].fillna(0)    # Ask our professor if this is reasonable
-#-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=-=-=-=-=--=-=-=
+regional_cols = ['na_sales', 'jp_sales', 'pal_sales', 'other_sales']
+df_filtered[regional_cols] = df_filtered[regional_cols].fillna(0)
 
-# Comparision with the original cleaned dataset
-print("\nComparing with the cleaned dataset:")
-df_cleaned = pd.read_csv('./files/Video_Games_Sales_Cleaned.csv')
+# Mapeamento para unificar variações de publishers
+publisher_map = {
+    # Electronic Arts
+    'EA Sports': 'Electronic Arts',
+    'EA Sports BIG': 'Electronic Arts',
+    'EA Games': 'Electronic Arts',
+    'Electronic Arts Victor': 'Electronic Arts',
 
+    # Sony
+    'Sony Computer Entertainment': 'Sony Interactive Entertainment',
+    'Sony Computer Entertainment America': 'Sony Interactive Entertainment',
+    'Sony Computer Entertainment Europe': 'Sony Interactive Entertainment',
+    'Sony Online Entertainment': 'Sony Interactive Entertainment',
 
+    # Bandai Namco
+    'Namco': 'Bandai Namco',
+    'Bandai': 'Bandai Namco',
+    'Namco Bandai': 'Bandai Namco',
+    'Namco Bandai Games': 'Bandai Namco',
+    'Bandai Namco Games': 'Bandai Namco',
+    'Bandai Namco Entertainment': 'Bandai Namco',
 
-print("\n----- DIMENSIONS -----")
-print(f"Remaining rows in Raw original:   {df_raw.shape[0]}")
-print(f"Remaining rows in Raw filtered:   {df_filtered.shape[0]}")
-print(f"Remaining rows in Cleaned oficial: {df_cleaned.shape[0]}")
+    # Warner Bros.
+    'Warner Bros. Interactive Entertainment': 'Warner Bros. Interactive',
 
-print(f"Difference (Filtered vs Cleaned): {len(df_filtered) - len(df_cleaned)} lines")
+    # Microsoft
+    'Microsoft Game Studios': 'Microsoft Studios',
+    'Microsoft': 'Microsoft Studios',
 
-print("\n------ COLUMNS ------")
-print(f"Remaining columns in Raw:     {df_raw.shape[1]}")
-print(f"Remaining columns in Filtered: {df_filtered.shape[1]}")
-print(f"Remaining columns in Cleaned: {df_cleaned.shape[1]}")
+    # 2K
+    '2K Sports': '2K Games',
+    '2K Play': '2K Games',
 
-print(f"Remaining columns in Raw:     {df_raw.columns.tolist()}")
-print(f"Remaining columns in Filtered: {df_filtered.columns.tolist()}")
-print(f"Remaining columns in Cleaned: {df_cleaned.columns.tolist()}")
+    # Square Enix
+    'SquareSoft': 'Square Enix',
+    'Square': 'Square Enix',
+    'Enix': 'Square Enix',
+    'Square EA': 'Square Enix',
 
-removed_columns = set(df_filtered.columns) - set(df_cleaned.columns)
-print(f"Columns removed in Cleaned: {list(removed_columns)}")
+    # Koei Tecmo
+    'KOEI': 'Koei Tecmo',
+    'Tecmo': 'Koei Tecmo',
+    'Tecmo Koei': 'Koei Tecmo',
 
+    # Konami / Capcom / Marvelous / THQ / Spike Chunsoft / Idea Factory / D3
+    'Konami Digital Entertainment': 'Konami',
+    'Capcom Entertainment': 'Capcom',
+    'Marvelous Entertainment': 'Marvelous',
+    'Marvelous Interactive': 'Marvelous',
+    'THQ Nordic': 'THQ',
+    'Nordic Games': 'THQ',
+    'Spike': 'Spike Chunsoft',
+    'ChunSoft': 'Spike Chunsoft',
+    'Idea Factory International': 'Idea Factory',
+    'D3Publisher': 'D3 Publisher',
 
-# Final check of out dataset after filtering and filling missing values
-print("\n--- FINAL DATASET CHECK ---")
-print("Missing values in our filtered dataset:")
-print(df_filtered.isna().sum())
+    # Ruído no CSV
+    '08-Apr': 'Unknown',
+    'N/A': 'Unknown'
+}
+
+# Mapeamento de marca/fabricante por console
+console_owner_map = {
+    # Sony (PlayStation)
+    'PS': 'Sony (PlayStation)',
+    'PS2': 'Sony (PlayStation)',
+    'PS3': 'Sony (PlayStation)',
+    'PS4': 'Sony (PlayStation)',
+    'PSP': 'Sony (PlayStation)',
+    'PSV': 'Sony (PlayStation)',
+    'PSN': 'Sony (PlayStation)',
+
+    # Nintendo
+    'NES': 'Nintendo',
+    'SNES': 'Nintendo',
+    'N64': 'Nintendo',
+    'GC': 'Nintendo',
+    'Wii': 'Nintendo',
+    'WiiU': 'Nintendo',
+    'NS': 'Nintendo',
+    'GB': 'Nintendo',
+    'GBC': 'Nintendo',
+    'GBA': 'Nintendo',
+    'DS': 'Nintendo',
+    '3DS': 'Nintendo',
+    'VC': 'Nintendo',
+    'WW': 'Nintendo',
+
+    # Microsoft (Xbox)
+    'XB': 'Microsoft (Xbox)',
+    'X360': 'Microsoft (Xbox)',
+    'XOne': 'Microsoft (Xbox)',
+    'XBL': 'Microsoft (Xbox)',
+
+    # Sega
+    'GEN': 'Sega',
+    'GG': 'Sega',
+    'SCD': 'Sega',
+    'SAT': 'Sega',
+    'DC': 'Sega',
+
+    # PC / Computadores
+    'PC': 'PC',
+    'OSX': 'PC',
+
+    # Clássicos / Outros
+    '2600': 'Atari',
+    'NG': 'SNK (Neo Geo)',
+    'PCE': 'NEC (PC Engine)',
+    'PCFX': 'NEC (PC Engine)',
+    'WS': 'Bandai (WonderSwan)',
+    '3DO': '3DO',
+    'Mob': 'Mobile'
+}
+
+# Mantém 'publisher' original e cria 'publisher_unified'
+df_filtered['publisher_unified'] = df_filtered['publisher'].replace(publisher_map)
+df_filtered['developer_unified'] = df_filtered['developer'].replace(publisher_map)
+
+# Cria 'console_owner' (preserva 'Unknown' e agrupa consoles não mapeados em 'Outros')
+df_filtered['console_owner'] = df_filtered['console'].apply(
+    lambda c: 'Unknown' if c == 'Unknown' else console_owner_map.get(c, 'Outros')
+)
 
 # Export pre-processed dataset
 df_filtered.to_csv('./files/Video_Games_Sales_Preprocessed.csv', index=False)
-
 print("Preprocessed dataset saved successfully!")

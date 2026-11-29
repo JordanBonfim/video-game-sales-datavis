@@ -1,12 +1,12 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
+
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Video Games Sales Dashboard</title>
 
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="../style.css" />
 
     <!-- Apache ECharts -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
@@ -14,6 +14,7 @@
     <!-- PapaParse: leitura de arquivos CSV -->
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 </head>
+
 <body>
 
     <button id="globalModeBtn" class="floating-toggle-btn" type="button">
@@ -22,14 +23,16 @@
 
     <header>
         <h1>Video Games Sales Dashboard</h1>
-        <p>Análise de vendas e preferências regionais (1980–2024)</p>
-
+        <p>Análise de vendas, preferências regionais e dinâmica de mercado (1980–2024)</p>
+        <p id="status">Carregando dados...</p>
     </header>
 
     <main>
+        <!-- SEÇÃO 01 -->
         <section>
             <h2>01. Preferências Regionais</h2>
             <p>Comparação das vendas entre Japão, América do Norte e Europa.</p>
+
             <div class="chart-grid">
                 <div class="chart-card">
                     <h3>Vendas por gênero e região</h3>
@@ -47,12 +50,13 @@
                 </div>
 
                 <div class="chart-card full-width">
-                    <h3>Preferências Regionais sunburst (Top Consoles)</h3>
+                    <h3>Preferências Regionais por Console — Sunburst (Top 8 Consoles)</h3>
                     <div id="geoMap" class="chart" style="height: 600px;"></div>
                 </div>
             </div>
         </section>
 
+        <!-- SEÇÃO 02 -->
         <section>
             <h2>02. Evolução Temporal</h2>
             <p>Comportamento das vendas e dos lançamentos ao longo dos anos.</p>
@@ -74,12 +78,123 @@
                 </div>
             </div>
         </section>
+
+        <!-- BLOCO: ANÁLISE DE MERCADO -->
+        <div class="section-divider" style="margin: 48px 0 24px; border-top: 2px solid #e2e8f0; padding-top: 24px;">
+            <span style="font-size: 0.85rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #64748b;">
+                Análise de Mercado
+            </span>
+        </div>
+
+        <!-- SEÇÃO 03 -->
+        <section>
+            <h2>03. Impacto da Crítica</h2>
+            <p>
+                Qual é o impacto real da nota da crítica (<code>critic_score</code>) no volume de vendas globais de um jogo?
+                Jogos aclamados vendem obrigatoriamente mais?
+            </p>
+            <div style="margin-bottom: 14px; display: flex; gap: 10px; align-items: center;">
+                <label for="criticScaleSelect"><strong>Escala de Vendas:</strong></label>
+                <select id="criticScaleSelect" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                    <option value="linear">Absoluta — Linear (Milhões)</option>
+                    <option value="log">Absoluta — Escala Logarítmica (Log10)</option>
+                </select>
+            </div>
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Correlação: Nota da Crítica vs. Vendas Globais (por Gênero)</h3>
+                    <div id="criticScatter" class="chart" style="height: 580px;"></div>
+                </div>
+
+                <!-- <div class="chart-card full-width">
+                    <h3>Correlação Agregada por Jogo: Nota Média vs. Vendas Médias por Plataforma</h3>
+                    <div id="criticScatterGrouped" class="chart" style="height: 580px;"></div>
+                </div> -->
+
+
+
+                <div class="chart-card full-width">
+                    <h3>Média vs. Mediana de Vendas por Faixa de Avaliação</h3>
+                    <div id="criticTierBar" class="chart" style="height: 440px;"></div>
+                </div>
+
+                
+                                
+            </div>
+        </section>
+        
+
+        <!-- SEÇÃO 04 -->
+        <section>
+            <h2>04. Dominância de Gêneros e Plataformas</h2>
+            <p>
+                Quais desenvolvedoras e publishers detêm as maiores fatias de mercado, e como esse monopólio mudou nas
+                diferentes gerações de consoles?
+            </p>
+
+            <div class="chart-grid">
+                <div class="full-width race-controls">
+                    <button id="playAllRaces" class="race-btn primary" type="button">▶ Iniciar Todas</button>
+                    <button id="pauseAllRaces" class="race-btn" type="button">⏸ Pausar Todas</button>
+                    <button id="restartAllRaces" class="race-btn" type="button">↺ Reiniciar Todas</button>
+                </div>
+
+                <!-- CORRIDA DUPLA SINCRONIZADA: PUBLISHER vs DESENVOLVEDOR -->
+                <div class="chart-card full-width">
+                    <div class="race-controls" style="justify-content: space-between;">
+                        <h3 style="margin: 0;">Corrida de Vendas Acumuladas: Publisher vs. Desenvolvedor (Top 10)</h3>
+                        <div style="display: flex; gap: 8px;">
+                            <button id="playStudioDev" class="race-btn primary" type="button">▶ Iniciar</button>
+                            <button id="pauseStudioDev" class="race-btn" type="button">⏸ Pausar</button>
+                            <button id="replayStudioDev" class="race-btn" type="button">↺ Reiniciar</button>
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px;">
+                        <div>
+                            <h4 style="margin: 0 0 8px; color: #475569; font-size: 0.95rem;">Por Publisher</h4>
+                            <div id="studioRace" style="width: 100%; height: 500px;"></div>
+                        </div>
+
+                        <div>
+                            <h4 style="margin: 0 0 8px; color: #475569; font-size: 0.95rem;">Por Desenvolvedor</h4>
+                            <div id="developerRace" style="width: 100%; height: 500px;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CORRIDA DUPLA SINCRONIZADA: CONSOLE vs FABRICANTE -->
+                <div class="chart-card full-width">
+                    <div class="race-controls" style="justify-content: space-between;">
+                        <h3 style="margin: 0;">Guerra dos Consoles: Hardware Individual vs. Fabricante (1980–2024)</h3>
+                        <div style="display: flex; gap: 8px;">
+                            <button id="playConsoleOwner" class="race-btn primary" type="button">▶ Iniciar</button>
+                            <button id="pauseConsoleOwner" class="race-btn" type="button">⏸ Pausar</button>
+                            <button id="replayConsoleOwner" class="race-btn" type="button">↺ Reiniciar</button>
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px;">
+                        <div>
+                            <h4 style="margin: 0 0 8px; color: #475569; font-size: 0.95rem;">Por Console (Top 10)</h4>
+                            <div id="consoleRace" style="width: 100%; height: 500px;"></div>
+                        </div>
+
+                        <div>
+                            <h4 style="margin: 0 0 8px; color: #475569; font-size: 0.95rem;">Por Fabricante</h4>
+                            <div id="ownerRace" style="width: 100%; height: 500px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 
     <footer>
         <p>
-            <strong>Fonte:</strong> 
-            <a href="https://www.kaggle.com/datasets/bhushandivekar/video-game-sales-and-industry-data-1980-2024" target="_blank" rel="noopener noreferrer">
+            <strong>Fonte:</strong>
+            <a href="https://www.kaggle.com/datasets/bhushandivekar/video-game-sales-and-industry-data-1980-2024"
+                target="_blank" rel="noopener noreferrer">
                 Video Game Sales and Industry Data (1980–2024)
             </a> (Kaggle / VGChartz) — 18.832 registros válidos (vendas em mídia física, em milhões de unidades).
         </p>
@@ -87,4 +202,5 @@
 
     <script src="script.js"></script>
 </body>
+
 </html>
