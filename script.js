@@ -1,5 +1,31 @@
 const statusElement = document.getElementById('status');
 
+let validGamesData = [];
+let isRelativeMode = false; // false = Absoluto (Milhões) | true = Relativo (%)
+let criticYMode = 'linear'; // 'linear' | 'log'
+
+const globalModeBtn = document.getElementById('globalModeBtn');
+if (globalModeBtn) {
+    globalModeBtn.addEventListener('click', () => {
+        isRelativeMode = !isRelativeMode;
+        globalModeBtn.textContent = isRelativeMode
+            ? 'Modo: Proporção Relativa (%)'
+            : 'Modo: Valores Absolutos (Milhões)';
+
+        renderRegionalCharts(validGamesData);
+        renderTemporalCharts(validGamesData);
+    });
+}
+
+const criticScaleSelect = document.getElementById('criticScaleSelect');
+if (criticScaleSelect) {
+    criticScaleSelect.addEventListener('change', (e) => {
+        criticYMode = e.target.value;
+        renderCriticCharts(validGamesData);
+    });
+}
+
+const criticGroupedEl = document.getElementById('criticScatterGrouped');
 const charts = {
     regionalBar: echarts.init(document.getElementById('regionalBar')),
     regionalStacked: echarts.init(document.getElementById('regionalStacked')),
@@ -8,10 +34,13 @@ const charts = {
     releasesTimeline: echarts.init(document.getElementById('releasesTimeline')),
     salesArea: echarts.init(document.getElementById('salesArea')),
     geoMap: echarts.init(document.getElementById('geoMap')),
-
     studioRace: echarts.init(document.getElementById('studioRace')),
+    developerRace: echarts.init(document.getElementById('developerRace')),
     consoleRace: echarts.init(document.getElementById('consoleRace')),
-    ownerRace: echarts.init(document.getElementById('ownerRace'))
+    ownerRace: echarts.init(document.getElementById('ownerRace')),
+    criticScatter: echarts.init(document.getElementById('criticScatter')),
+    criticTierBar: echarts.init(document.getElementById('criticTierBar')),
+    ...(criticGroupedEl ? { criticScatterGrouped: echarts.init(criticGroupedEl) } : {})
 };
 
 // Sincroniza os gráficos temporais
@@ -169,8 +198,9 @@ function processData(games) {
     const validGames = games.map(game => ({
         ...game,
         console: game.console?.trim() || 'Unknown',
-        consoleOwner: getConsoleOwner(game.console),
-        studio: normalizeStudio(game.publisher || game.developer || game.studio),
+        consoleOwner: game.console_owner?.trim() || 'Unknown',
+        studio: game.publisher_unified?.trim() || game.publisher?.trim() || 'Unknown',
+        developer: game.developer_unified?.trim() || game.developer?.trim() || 'Unknown',
         genre: game.genre?.trim() || 'Unknown',
         title: game.title?.trim() || '',
         year: getYear(game.release_date),
@@ -179,21 +209,36 @@ function processData(games) {
         pal_sales: number(game.pal_sales),
         total_sales: number(game.total_sales)
     }));
+    validGamesData = validGames;
 
     renderRegionalCharts(validGames);
     renderTemporalCharts(validGames);
     renderGeoMap(validGames);
 
-    // Lista para controlar as 3 races
-    const raceControllers = [];
+    const studioCtrl = renderBarRace(validGames, charts.studioRace, 'studio', {});
+    const developerCtrl = renderBarRace(validGames, charts.developerRace, 'developer', {});
+    const consoleCtrl = renderBarRace(validGames, charts.consoleRace, 'console', {});
+    const ownerCtrl = renderBarRace(validGames, charts.ownerRace, 'consoleOwner', {});
 
-    // Dentro de processData(games), substitua as 3 chamadas por estas:
-    raceControllers.length = 0;
-    raceControllers.push(renderBarRace(validGames, charts.studioRace, 'studio', 'replayStudio'));
-    raceControllers.push(renderBarRace(validGames, charts.consoleRace, 'console', 'replayConsole'));
-    raceControllers.push(renderBarRace(validGames, charts.ownerRace, 'consoleOwner', 'replayOwner'));
+    const playConsoleOwner = document.getElementById('playConsoleOwner');
+    const pauseConsoleOwner = document.getElementById('pauseConsoleOwner');
+    const replayConsoleOwner = document.getElementById('replayConsoleOwner');
 
-    // Vincular os botões globais (Play / Pause / Restart nos 3 juntos)
+    if (playConsoleOwner) playConsoleOwner.onclick = () => { consoleCtrl.play(); ownerCtrl.play(); };
+    if (pauseConsoleOwner) pauseConsoleOwner.onclick = () => { consoleCtrl.pause(); ownerCtrl.pause(); };
+    if (replayConsoleOwner) replayConsoleOwner.onclick = () => { consoleCtrl.restart(); ownerCtrl.restart(); };
+
+    // Botões compartilhados entre Publisher e Desenvolvedor
+    const playStudioDev = document.getElementById('playStudioDev');
+    const pauseStudioDev = document.getElementById('pauseStudioDev');
+    const replayStudioDev = document.getElementById('replayStudioDev');
+
+    if (playStudioDev) playStudioDev.onclick = () => { studioCtrl.play(); developerCtrl.play(); };
+    if (pauseStudioDev) pauseStudioDev.onclick = () => { studioCtrl.pause(); developerCtrl.pause(); };
+    if (replayStudioDev) replayStudioDev.onclick = () => { studioCtrl.restart(); developerCtrl.restart(); };
+
+    // Botões globais de todas as corridas
+    const raceControllers = [studioCtrl, developerCtrl, consoleCtrl, ownerCtrl];
     const playAllBtn = document.getElementById('playAllRaces');
     const pauseAllBtn = document.getElementById('pauseAllRaces');
     const restartAllBtn = document.getElementById('restartAllRaces');
@@ -201,9 +246,11 @@ function processData(games) {
     if (playAllBtn) playAllBtn.onclick = () => raceControllers.forEach(ctrl => ctrl.play());
     if (pauseAllBtn) pauseAllBtn.onclick = () => raceControllers.forEach(ctrl => ctrl.pause());
     if (restartAllBtn) restartAllBtn.onclick = () => raceControllers.forEach(ctrl => ctrl.restart());
+
+    renderCriticCharts(validGames);
 }
 
-function renderBarRace(games, chartInstance, groupField, replayBtnId) {
+function renderBarRace(games, chartInstance, groupField, controls) {
     const validYears = games.map(g => g.year).filter(Boolean);
     const minYear = validYears.length ? Math.min(...validYears) : 1980;
     const maxYear = validYears.length ? Math.max(...validYears) : 2024;
@@ -320,9 +367,8 @@ function renderBarRace(games, chartInstance, groupField, replayBtnId) {
     }
 
     function play() {
-        if (timer) return; // Já está rodando
+        if (timer) return;
 
-        // Se já terminou a corrida, volta para o início
         if (currentIndex >= years.length - 1) {
             currentIndex = 0;
             chartInstance.setOption(getOptionForYear(years[currentIndex]), true);
@@ -345,93 +391,109 @@ function renderBarRace(games, chartInstance, groupField, replayBtnId) {
         play();
     }
 
-    // Renderiza apenas o frame inicial (pausado) 
     chartInstance.setOption(getOptionForYear(years[0]), true);
     setTimeout(() => chartInstance.resize(), 100);
 
-    // Botão individual do card reinicia e inicia aquela corrida
-    const replayBtn = document.getElementById(replayBtnId);
-    if (replayBtn) {
-        replayBtn.onclick = restart;
-    }
+    const playBtn = document.getElementById(controls.playBtnId);
+    const pauseBtn = document.getElementById(controls.pauseBtnId);
+    const replayBtn = document.getElementById(controls.replayBtnId);
+
+    if (playBtn) playBtn.onclick = play;
+    if (pauseBtn) pauseBtn.onclick = pause;
+    if (replayBtn) replayBtn.onclick = restart;
 
     return { play, pause, restart };
 }
 
 function renderGeoMap(games) {
-    charts.geoMap.showLoading();
+    const regionsConfig = [
+        { key: 'na_sales', name: 'América do Norte', color: '#5470c6', childColor: '#8ea2dc' },
+        { key: 'pal_sales', name: 'Europa', color: '#fac858', childColor: '#fce09b' },
+        { key: 'jp_sales', name: 'Japão', color: '#91cc75', childColor: '#bce0aa' }
+    ];
 
-    const regionsConfig = {
-        na: { name: 'América do Norte', center: [-100, 40], data: {} },
-        pal: { name: 'Europa', center: [10, 50], data: {} },
-        jp: { name: 'Japão', center: [138, 36], data: {} }
-    };
+    const sunburstData = regionsConfig.map(region => {
+        const salesByConsole = {};
 
-    games.forEach(game => {
-        const item = game.console;
-        if (!item || item === 'Unknown') return;
+        games.forEach(game => {
+            const consoleName = game.console;
+            if (!consoleName || consoleName === 'Unknown') return;
+            salesByConsole[consoleName] = (salesByConsole[consoleName] || 0) + game[region.key];
+        });
 
-        regionsConfig.na.data[item] = (regionsConfig.na.data[item] || 0) + game.na_sales;
-        regionsConfig.pal.data[item] = (regionsConfig.pal.data[item] || 0) + game.pal_sales;
-        regionsConfig.jp.data[item] = (regionsConfig.jp.data[item] || 0) + game.jp_sales;
+        const sortedConsoles = Object.entries(salesByConsole)
+            .map(([name, value]) => ({
+                name,
+                value: Number(value.toFixed(2)),
+                itemStyle: { color: region.childColor }
+            }))
+            .filter(item => item.value > 0)
+            .sort((a, b) => b.value - a.value);
+
+        const topConsoles = sortedConsoles.slice(0, 8);
+        const othersSum = sortedConsoles
+            .slice(8)
+            .reduce((sum, item) => sum + item.value, 0);
+
+        if (othersSum > 0) {
+            topConsoles.push({
+                name: 'Outros',
+                value: Number(othersSum.toFixed(2)),
+                itemStyle: { color: region.childColor, opacity: 0.75 }
+            });
+        }
+
+        return {
+            name: region.name,
+            itemStyle: { color: region.color },
+            children: topConsoles
+        };
     });
 
-    function getTop10PieData(regionData) {
-        return Object.entries(regionData)
-            .map(([name, value]) => ({ name, value: Number(value.toFixed(2)) }))
-            .sort((a, b) => b.value - a.value)
-            .slice(0, 10);
-    }
+    charts.geoMap.setOption({
+        tooltip: {
+            trigger: 'item',
+            formatter: params => {
+                const value = Number(params.value || 0).toFixed(2);
+                const treePathInfo = params.treePathInfo || [];
+                const parent = treePathInfo[treePathInfo.length - 2];
+                const parentVal = parent ? parent.value : 0;
+                const pct = parentVal > 0 ? ((params.value / parentVal) * 100).toFixed(1) : '100.0';
 
-    fetch('https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json')
-        .then(response => response.json())
-        .then(worldJson => {
-            echarts.registerMap('world', worldJson);
-
-            const pieSeries = Object.keys(regionsConfig).map(key => {
-                const region = regionsConfig[key];
-                return {
-                    type: 'pie',
-                    coordinateSystem: 'geo',
-                    tooltip: {
-                        formatter: '{b}: {c}M ({d}%)'
-                    },
-                    label: { show: false },
-                    labelLine: { show: false },
-                    radius: 35,
-                    center: region.center,
-                    data: getTop10PieData(region.data)
-                };
-            });
-
-            const option = {
-                geo: {
-                    map: 'world',
-                    roam: true,
-                    itemStyle: {
-                        areaColor: '#e7e8ea',
-                        borderColor: '#cccccc'
-                    },
-                    emphasis: {
-                        label: { show: false },
-                        itemStyle: { areaColor: '#d0d2d6' }
+                return `<strong>${params.name}</strong><br/>Vendas: ${value}M (${pct}%)`;
+            }
+        },
+        series: [{
+            type: 'sunburst',
+            data: sunburstData,
+            radius: ['18%', '92%'],
+            center: ['50%', '50%'],
+            sort: undefined,
+            emphasis: { focus: 'ancestor' },
+            levels: [
+                {},
+                {
+                    r0: '18%',
+                    r: '48%',
+                    itemStyle: { borderWidth: 2, borderColor: '#fff' },
+                    label: {
+                        rotate: 'tangential',
+                        fontWeight: 'bold',
+                        fontSize: 12
                     }
                 },
-                tooltip: { trigger: 'item' },
-                legend: {
-                    type: 'scroll',
-                    bottom: 0
-                },
-                series: pieSeries
-            };
-
-            charts.geoMap.hideLoading();
-            charts.geoMap.setOption(option);
-        })
-        .catch(error => {
-            console.error("Erro ao carregar o mapa:", error);
-            charts.geoMap.hideLoading();
-        });
+                {
+                    r0: '48%',
+                    r: '92%',
+                    itemStyle: { borderWidth: 1.5, borderColor: '#fff' },
+                    label: {
+                        align: 'right',
+                        fontSize: 11
+                    }
+                }
+            ]
+        }]
+    }, true);
 }
 
 function renderRegionalCharts(games) {
@@ -448,30 +510,59 @@ function renderRegionalCharts(games) {
         salesByGenre[game.genre].pal_sales += game.pal_sales;
     });
 
-    const sortedGenres = [...genres].sort((a, b) => {
-        const totalA = regions.reduce((sum, region) => sum + salesByGenre[a][region.key], 0);
-        const totalB = regions.reduce((sum, region) => sum + salesByGenre[b][region.key], 0);
-        return totalB - totalA;
+    const totalsByRegion = {};
+    regions.forEach(region => {
+        totalsByRegion[region.key] = genres.reduce(
+            (sum, genre) => sum + salesByGenre[genre][region.key], 0
+        );
     });
 
+    const getMetricValue = (genre, regionKey) => {
+        const rawValue = salesByGenre[genre][regionKey];
+        if (!isRelativeMode) return Number(rawValue.toFixed(2));
+
+        const total = totalsByRegion[regionKey];
+        return total > 0 ? Number(((rawValue / total) * 100).toFixed(2)) : 0;
+    };
+
+    const sortedGenres = [...genres].sort((a, b) => {
+        const sumA = regions.reduce((sum, r) => sum + getMetricValue(a, r.key), 0);
+        const sumB = regions.reduce((sum, r) => sum + getMetricValue(b, r.key), 0);
+        return sumB - sumA;
+    });
+
+    const unitSuffix = isRelativeMode ? '%' : 'M';
+
+    // Gráfico de Barras
     charts.regionalBar.setOption({
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            valueFormatter: value => `${value.toFixed(2)}${unitSuffix}`
+        },
         legend: { data: regions.map(region => region.name) },
-        grid: { left: 60, right: 25, bottom: 80 },
-        xAxis: { type: 'category', data: sortedGenres, axisLabel: { rotate: 35 } },
-        yAxis: { type: 'value', name: 'Vendas (Milhões)' },
+        grid: { left: 60, right: 25, bottom: 95 },
+        xAxis: {
+            type: 'category',
+            data: sortedGenres,
+            axisLabel: {
+                interval: 0,
+                rotate: 35
+            }
+        },
+        yAxis: {
+            type: 'value',
+            name: isRelativeMode ? 'Participação na Região (%)' : 'Vendas (Milhões)',
+            axisLabel: { formatter: isRelativeMode ? '{value}%' : '{value}' }
+        },
         series: regions.map(region => ({
             name: region.name,
             type: 'bar',
-            data: sortedGenres.map(genre => salesByGenre[genre][region.key])
+            data: sortedGenres.map(genre => getMetricValue(genre, region.key))
         }))
     });
 
-    const totalsByRegion = {};
-    regions.forEach(region => {
-        totalsByRegion[region.key] = sortedGenres.reduce((sum, genre) => sum + salesByGenre[genre][region.key], 0);
-    });
-
+    // Gráfico Empilhado
     charts.regionalStacked.setOption({
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: value => `${value.toFixed(2)}%` },
         legend: {
@@ -485,15 +576,11 @@ function renderRegionalCharts(games) {
                 formatter: function(params) {
                     const genre = params.name;
                     let tooltipHtml = `<strong>${genre}</strong><br/>`;
-
                     regions.forEach(region => {
                         const total = totalsByRegion[region.key];
-                        const percent = total > 0
-                            ? (salesByGenre[genre][region.key] / total * 100)
-                            : 0;
+                        const percent = total > 0 ? (salesByGenre[genre][region.key] / total * 100) : 0;
                         tooltipHtml += `${region.name}: ${percent.toFixed(2)}%<br/>`;
                     });
-
                     return tooltipHtml;
                 }
             }
@@ -513,14 +600,15 @@ function renderRegionalCharts(games) {
         }))
     });
 
+    // Heatmap
     const heatmapData = [];
     sortedGenres.forEach((genre, genreIndex) => {
         regions.forEach((region, regionIndex) => {
-            heatmapData.push([regionIndex, genreIndex, Number(salesByGenre[genre][region.key].toFixed(2))]);
+            heatmapData.push([regionIndex, genreIndex, getMetricValue(genre, region.key)]);
         });
     });
 
-    const maxSales = Math.max(...heatmapData.map(item => item[2]), 1);
+    const maxHeatmapValue = Math.max(...heatmapData.map(item => item[2]), 1);
 
     charts.regionalHeatmap.setOption({
         tooltip: {
@@ -528,16 +616,31 @@ function renderRegionalCharts(games) {
             formatter: params => {
                 const region = regions[params.data[0]].name;
                 const genre = sortedGenres[params.data[1]];
-                const sales = params.data[2];
-                return `${genre}<br>${region}: ${sales.toFixed(2)} milhões`;
+                const val = params.data[2];
+                return `${genre}<br>${region}: ${val.toFixed(2)}${isRelativeMode ? '% das vendas locais' : ' milhões'}`;
             }
         },
-        grid: { left: 110, right: 40, bottom: 70 },
-        xAxis: { type: 'category', data: regions.map(region => region.name) },
-        yAxis: { type: 'category', data: sortedGenres, inverse: true },
+        grid: { left: 125, right: 30, bottom: 75 },
+        xAxis: {
+            type: 'category',
+            data: regions.map(region => region.name),
+            axisLabel: {
+                interval: 0,
+                fontSize: 11
+            }
+        },
+        yAxis: {
+            type: 'category',
+            data: sortedGenres,
+            inverse: true,
+            axisLabel: {
+                interval: 0,
+                fontSize: 11
+            }
+        },
         visualMap: {
             min: 0,
-            max: maxSales,
+            max: maxHeatmapValue,
             calculable: true,
             orient: 'horizontal',
             left: 'center',
@@ -547,10 +650,361 @@ function renderRegionalCharts(games) {
         series: [{
             type: 'heatmap',
             data: heatmapData,
-            label: { show: true, formatter: params => params.data[2] },
+            label: {
+                show: true,
+                formatter: params => isRelativeMode ? `${params.data[2]}%` : params.data[2]
+            },
             emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0, 0, 0, 0.4)' } }
         }]
     });
+}
+
+function renderCriticCharts(games) {
+    const isLog = criticYMode === 'log';
+
+    const scoredGames = games.filter(g => {
+        const score = Number(g.critic_score);
+        return Number.isFinite(score) && score > 0 && g.total_sales > 0;
+    }).map(g => ({
+        ...g,
+        critic_score: Number(g.critic_score)
+    }));
+
+    const sharedToolbox = {
+        right: 20,
+        top: 0,
+        feature: {
+            dataZoom: {
+                title: { zoom: 'Zoom por área', back: 'Desfazer zoom' }
+            },
+            restore: {
+                title: 'Resetar visualização'
+            }
+        }
+    };
+
+    const sharedDataZoom = [
+        { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
+        { type: 'inside', yAxisIndex: 0, filterMode: 'none' }
+    ];
+
+    const buildMarkLine = () => ({
+        silent: true,
+        lineStyle: { type: 'dashed', color: '#475569', width: 1.5 },
+        data: [
+            {
+                xAxis: 9.0,
+                label: { position: 'insideEndTop', formatter: 'Aclamado (9.0+)' }
+            },
+            {
+                yAxis: 1.0,
+                label: { position: 'insideEndTop', formatter: 'Hit (1M+)' }
+            }
+        ]
+    });
+
+    // SCATTER PLOT COM QUADRANTES E LIGAÇÃO POR GÊNERO
+    const genreCounts = {};
+    scoredGames.forEach(g => {
+        genreCounts[g.genre] = (genreCounts[g.genre] || 0) + 1;
+    });
+
+    const topGenres = Object.entries(genreCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([genre]) => genre);
+
+    const groupedByGenre = {};
+    topGenres.forEach(g => { groupedByGenre[g] = []; });
+    groupedByGenre['Outros'] = [];
+
+    scoredGames.forEach(g => {
+        const bucket = topGenres.includes(g.genre) ? g.genre : 'Outros';
+        groupedByGenre[bucket].push({
+            value: [g.critic_score, g.total_sales],
+            name: g.title,
+            console: g.console,
+            genre: g.genre,
+            year: g.year || 'N/A'
+        });
+    });
+
+    const genreOrder = [...topGenres, 'Outros'].filter(g => groupedByGenre[g].length > 0);
+
+    const scatterSeries = genreOrder.map((genreName, idx) => ({
+        name: genreName,
+        type: 'scatter',
+        symbolSize: 8,
+        itemStyle: { opacity: 0.7 },
+        emphasis: {
+            focus: 'series',
+            itemStyle: { opacity: 1, borderColor: '#1e293b', borderWidth: 1 }
+        },
+        data: groupedByGenre[genreName],
+        ...(idx === 0 ? { markLine: buildMarkLine() } : {})
+    }));
+
+    const rawPoints = scoredGames.map(g => [g.critic_score, g.total_sales]);
+    const rawTrendCurve = computeExponentialTrend(rawPoints);
+
+    scatterSeries.push({
+        name: 'Tendência (Curva)',
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        z: 10,
+        lineStyle: { color: '#dc2626', width: 3 },
+        data: rawTrendCurve
+    });
+
+    charts.criticScatter.setOption({
+        toolbox: sharedToolbox,
+        dataZoom: sharedDataZoom,
+        tooltip: {
+            trigger: 'item',
+            formatter: params => {
+                if (params.seriesName === 'Tendência (Curva)') {
+                    return `<strong>Tendência Exponencial</strong><br/>Nota: ${params.data[0].toFixed(1)} → Esperado: <strong>${params.data[1].toFixed(2)}M</strong>`;
+                }
+                const d = params.data;
+                return `
+                    <strong>${d.name}</strong> (${d.console} - ${d.year})<br/>
+                    Gênero: <strong>${d.genre}</strong><br/>
+                    Nota da Crítica: <strong>${d.value[0].toFixed(1)}</strong> / 10<br/>
+                    Vendas Globais: <strong>${d.value[1].toFixed(2)}M</strong>
+                `;
+            }
+        },
+        legend: {
+            type: 'scroll',
+            top: 30,
+            data: [...genreOrder, 'Tendência (Curva)']
+        },
+        grid: { left: 85, right: 35, top: 72, bottom: 55 },
+        xAxis: {
+            type: 'value',
+            name: 'Nota da Crítica (0 a 10)',
+            nameLocation: 'middle',
+            nameGap: 32,
+            min: 1,
+            max: 10
+        },
+        yAxis: {
+            type: isLog ? 'log' : 'value',
+            min: isLog ? 0.01 : 0,
+            name: 'Vendas Globais (Milhões)',
+            nameLocation: 'middle',
+            nameGap: 50,
+            axisLabel: {
+                formatter: val => `${val}M`
+            }
+        },
+        series: scatterSeries
+    }, true);
+
+    // MÉDIA vs MEDIANA POR FAIXA DE NOTA
+    const tiers = [
+        { label: '< 5.0 (Ruim)', min: 0, max: 4.99 },
+        { label: '5.0 – 6.9 (Mediano)', min: 5.0, max: 6.99 },
+        { label: '7.0 – 7.9 (Bom)', min: 7.0, max: 7.99 },
+        { label: '8.0 – 8.9 (Ótimo)', min: 8.0, max: 8.99 },
+        { label: '9.0+ (Aclamado)', min: 9.0, max: 10.1 }
+    ];
+
+    const tierStats = tiers.map(tier => {
+        const group = scoredGames
+            .filter(g => g.critic_score >= tier.min && g.critic_score <= tier.max)
+            .map(g => g.total_sales)
+            .sort((a, b) => a - b);
+
+        const count = group.length;
+        const mean = count > 0 ? group.reduce((s, v) => s + v, 0) / count : 0;
+        const median = count > 0
+            ? (count % 2 === 0
+                ? (group[count / 2 - 1] + group[count / 2]) / 2
+                : group[Math.floor(count / 2)])
+            : 0;
+
+        return {
+            label: `${tier.label}\n(n=${count})`,
+            mean: Number(mean.toFixed(2)),
+            median: Number(median.toFixed(2))
+        };
+    });
+
+    charts.criticTierBar.setOption({
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            valueFormatter: val => `${val.toFixed(2)}M`
+        },
+        legend: {
+            top: 5,
+            data: ['Média de Vendas (puxada por hits)', 'Mediana (jogo típico)']
+        },
+        grid: { left: 85, right: 35, top: 55, bottom: 55 },
+        xAxis: {
+            type: 'category',
+            data: tierStats.map(t => t.label),
+            axisLabel: { interval: 0, fontSize: 12 }
+        },
+        yAxis: {
+            type: 'value',
+            name: 'Vendas Globais (Milhões)',
+            nameLocation: 'middle',
+            nameGap: 50,
+            axisLabel: {
+                formatter: val => `${val}M`
+            }
+        },
+        series: [
+            {
+                name: 'Média de Vendas (puxada por hits)',
+                type: 'bar',
+                barMaxWidth: 48,
+                itemStyle: { color: '#5470c6' },
+                data: tierStats.map(t => t.mean)
+            },
+            {
+                name: 'Mediana (jogo típico)',
+                type: 'bar',
+                barMaxWidth: 48,
+                itemStyle: { color: '#91cc75' },
+                data: tierStats.map(t => t.median)
+            }
+        ]
+    }, true);
+
+    // SCATTER PLOT AGREGADO POR JOGO (só renderiza se o elemento existir no HTML)
+    if (charts.criticScatterGrouped) {
+        const gamesByTitle = {};
+
+        scoredGames.forEach(g => {
+            const key = g.title.toLowerCase();
+            if (!gamesByTitle[key]) {
+                gamesByTitle[key] = {
+                    title: g.title,
+                    genre: g.genre,
+                    consoles: [],
+                    scores: [],
+                    sales: [],
+                    years: []
+                };
+            }
+            gamesByTitle[key].consoles.push(g.console);
+            gamesByTitle[key].scores.push(g.critic_score);
+            gamesByTitle[key].sales.push(g.total_sales);
+            if (g.year) gamesByTitle[key].years.push(g.year);
+        });
+
+        const aggregatedGames = Object.values(gamesByTitle).map(item => {
+            const avgScore = item.scores.reduce((a, b) => a + b, 0) / item.scores.length;
+            const avgSales = item.sales.reduce((a, b) => a + b, 0) / item.sales.length;
+            const minYear = item.years.length ? Math.min(...item.years) : 'N/A';
+
+            return {
+                title: item.title,
+                genre: item.genre,
+                consoles: item.consoles,
+                year: minYear,
+                avgScore: Number(avgScore.toFixed(2)),
+                avgSales: Number(avgSales.toFixed(2))
+            };
+        });
+
+        const groupedAggByGenre = {};
+        topGenres.forEach(g => { groupedAggByGenre[g] = []; });
+        groupedAggByGenre['Outros'] = [];
+
+        aggregatedGames.forEach(g => {
+            const bucket = topGenres.includes(g.genre) ? g.genre : 'Outros';
+            groupedAggByGenre[bucket].push({
+                value: [g.avgScore, g.avgSales],
+                name: g.title,
+                consoles: g.consoles.join(', '),
+                platformCount: g.consoles.length,
+                genre: g.genre,
+                year: g.year
+            });
+        });
+
+        const aggSeries = genreOrder.map((genreName, idx) => ({
+            name: genreName,
+            type: 'scatter',
+            symbolSize: 8,
+            itemStyle: { opacity: 0.7 },
+            emphasis: {
+                focus: 'series',
+                itemStyle: { opacity: 1, borderColor: '#1e293b', borderWidth: 1 }
+            },
+            data: groupedAggByGenre[genreName],
+            ...(idx === 0 ? { markLine: buildMarkLine() } : {})
+        }));
+
+        const aggPoints = aggregatedGames.map(g => [g.avgScore, g.avgSales]);
+        const aggTrendCurve = computeExponentialTrend(aggPoints);
+
+        aggSeries.push({
+            name: 'Tendência (Curva)',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            z: 10,
+            lineStyle: { color: '#dc2626', width: 3 },
+            data: aggTrendCurve
+        });
+
+        charts.criticScatterGrouped.setOption({
+            toolbox: sharedToolbox,
+            dataZoom: sharedDataZoom,
+            tooltip: {
+                trigger: 'item',
+                formatter: params => {
+                    if (params.seriesName === 'Tendência (Curva)') {
+                        return `<strong>Tendência Exponencial</strong><br/>Nota média: ${params.data[0].toFixed(1)} → Esperado: <strong>${params.data[1].toFixed(2)}M</strong>`;
+                    }
+                    const d = params.data;
+                    return `
+                        <strong>${d.name}</strong> (${d.year})<br/>
+                        Plataformas (${d.platformCount}): ${d.consoles}<br/>
+                        Gênero: <strong>${d.genre}</strong><br/>
+                        Nota Média: <strong>${d.value[0].toFixed(2)}</strong> / 10<br/>
+                        Vendas Médias/Plataforma: <strong>${d.value[1].toFixed(2)}M</strong>
+                    `;
+                }
+            },
+            legend: {
+                type: 'scroll',
+                top: 30,
+                data: [...genreOrder, 'Tendência (Curva)']
+            },
+            grid: { left: 85, right: 35, top: 72, bottom: 55 },
+            xAxis: {
+                type: 'value',
+                name: 'Nota Média da Crítica (0 a 10)',
+                nameLocation: 'middle',
+                nameGap: 32,
+                min: 1,
+                max: 10
+            },
+            yAxis: {
+                type: isLog ? 'log' : 'value',
+                min: isLog ? 0.01 : 0,
+                name: 'Vendas Médias / Plataforma (M)',
+                nameLocation: 'middle',
+                nameGap: 50,
+                axisLabel: {
+                    formatter: val => `${val}M`
+                }
+            },
+            series: aggSeries
+        }, true);
+
+        charts.criticScatterGrouped.resize();
+    }
+
+    charts.criticScatter.resize();
+    charts.criticTierBar.resize();
 }
 
 function renderTemporalCharts(games) {
@@ -576,19 +1030,42 @@ function renderTemporalCharts(games) {
         { type: 'slider', start: 50, end: 100, height: 20, bottom: 5 }
     ];
 
+    const totalGlobalByYear = {};
+    years.forEach(year => {
+        totalGlobalByYear[year] = regions.reduce(
+            (sum, region) => sum + salesByYear[year][region.key], 0
+        );
+    });
+
+    const getTemporalValue = (year, regionKey) => {
+        const raw = salesByYear[year][regionKey];
+        if (!isRelativeMode) return Number(raw.toFixed(2));
+
+        const totalYear = totalGlobalByYear[year];
+        return totalYear > 0 ? Number(((raw / totalYear) * 100).toFixed(2)) : 0;
+    };
+
     charts.salesTimeline.setOption({
-        tooltip: { trigger: 'axis' },
+        tooltip: {
+            trigger: 'axis',
+            valueFormatter: value => `${value.toFixed(2)}${isRelativeMode ? '%' : 'M'}`
+        },
         legend: { data: regions.map(region => region.name) },
         grid: { left: 65, right: 30, bottom: 65 },
         dataZoom: zoomConfig,
         xAxis: { type: 'category', boundaryGap: false, data: years },
-        yAxis: { type: 'value', name: 'Vendas (M)' },
+        yAxis: {
+            type: 'value',
+            name: isRelativeMode ? 'Fatia Global (%)' : 'Vendas (M)',
+            max: isRelativeMode ? 100 : null,
+            axisLabel: { formatter: isRelativeMode ? '{value}%' : '{value}' }
+        },
         series: regions.map(region => ({
             name: region.name,
             type: 'line',
             smooth: true,
             showSymbol: false,
-            data: years.map(year => salesByYear[year][region.key])
+            data: years.map(year => getTemporalValue(year, region.key))
         }))
     });
 
@@ -620,6 +1097,36 @@ function renderTemporalCharts(games) {
             data: years.map(year => salesByYear[year][region.key])
         }))
     });
+}
+
+function computeExponentialTrend(points, minX = 1.5, maxX = 9.8, steps = 40) {
+    // Filtra pontos válidos para regressão log-linear: ln(y) = a + b*x
+    const valid = points.filter(([x, y]) => x > 0 && y > 0);
+    const n = valid.length;
+    if (n < 3) return [];
+
+    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+    valid.forEach(([x, y]) => {
+        const lnY = Math.log(y);
+        sumX += x;
+        sumY += lnY;
+        sumXY += x * lnY;
+        sumX2 += x * x;
+    });
+
+    const denominator = n * sumX2 - sumX * sumX;
+    if (denominator === 0) return [];
+
+    const b = (n * sumXY - sumX * sumY) / denominator;
+    const a = (sumY - b * sumX) / n;
+
+    const curve = [];
+    const stepSize = (maxX - minX) / steps;
+    for (let x = minX; x <= maxX; x += stepSize) {
+        const y = Math.exp(a + b * x);
+        curve.push([Number(x.toFixed(2)), Number(y.toFixed(2))]);
+    }
+    return curve;
 }
 
 window.addEventListener('resize', () => {
